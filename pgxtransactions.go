@@ -3,6 +3,7 @@ package pgxtransactions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"time"
@@ -73,6 +74,7 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 	if maxRetries <= 0 {
 		maxRetries = 10
 	}
+	var lastError error
 	for {
 		attempt++
 		switch {
@@ -84,7 +86,7 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 			backoffDelay = min(time.Duration(float64(backoffDelay)*2*(rand.Float64()+0.5)), maxDelay)
 		default:
 			// Give up.
-			return errors.New("pgxtransactions: maximum retry attempts reached")
+			return fmt.Errorf("%w; maximum retry attempts reached", lastError)
 		}
 
 		// Handle cancelled context.
@@ -99,6 +101,7 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 			if err := opt.Preparer(); err != nil {
 				if isRetryable(err, opt) {
 					slog.Warn("Transaction prepare failed, retrying", "error", err, "attempt", attempt)
+					lastError = err
 					continue
 				}
 				return err
@@ -114,6 +117,7 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 			tx.Rollback(ctx)
 			if isRetryable(err, opt) {
 				slog.Warn("Transaction failed at the update stage, retrying", "error", err, "attempt", attempt)
+				lastError = err
 				continue
 			}
 			return err
@@ -121,6 +125,7 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 		if err := tx.Commit(ctx); err != nil {
 			if isRetryable(err, opt) {
 				slog.Warn("Transaction failed at the commit stage, retrying", "error", err, "attempt", attempt)
+				lastError = err
 				continue
 			}
 			return err
