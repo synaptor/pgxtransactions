@@ -100,7 +100,9 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 		if opt.Preparer != nil {
 			if err := opt.Preparer(); err != nil {
 				if isRetryable(err, opt) {
-					slog.Warn("Transaction prepare failed, retrying", "error", err, "attempt", attempt)
+					if attempt >= 3 {
+						slog.Warn("Transaction prepare failed, retrying", "error", err, "attempt", attempt)
+					}
 					lastError = err
 					continue
 				}
@@ -116,7 +118,9 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 		if err := opt.Updater(tx); err != nil {
 			tx.Rollback(ctx)
 			if isRetryable(err, opt) {
-				slog.Warn("Transaction failed at the update stage, retrying", "error", err, "attempt", attempt)
+				if attempt >= 3 {
+					slog.Warn("Transaction failed at the update stage, retrying", "error", err, "attempt", attempt)
+				}
 				lastError = err
 				continue
 			}
@@ -124,7 +128,9 @@ func Transaction(ctx context.Context, pool PgxIface, opt TransactionOptions) err
 		}
 		if err := tx.Commit(ctx); err != nil {
 			if isRetryable(err, opt) {
-				slog.Warn("Transaction failed at the commit stage, retrying", "error", err, "attempt", attempt)
+				if attempt >= 3 {
+					slog.Warn("Transaction failed at the commit stage, retrying", "error", err, "attempt", attempt)
+				}
 				lastError = err
 				continue
 			}
